@@ -2,7 +2,7 @@
 
 # ComfyUI_LiveVAE
 
-**The [LiveVAE](https://github.com/MeiGen-AI/LiveVAE) streaming video VAE for MiniMax-H3 — a native ComfyUI node, Windows-first, built for speed.**
+**The [LiveVAE](https://github.com/MeiGen-AI/LiveVAE) streaming video VAE for MiniMax-H3 modified for use in ComfyUI, Windows-first, built for speed.**
 
 [![License: Apache-2.0 (code) · MiniMax H3 (weights)](https://img.shields.io/badge/License-Apache--2.0%20%C2%B7%20MiniMax%20H3-blue.svg)](NOTICE)
 ![Platform: Windows · Linux · NVIDIA](https://img.shields.io/badge/Platform-Windows%20%C2%B7%20Linux%20%C2%B7%20NVIDIA-76b900.svg)
@@ -23,7 +23,7 @@ it. The stock `VAELoader` cannot detect LiveVAE checkpoints, hence the dedicated
 
 ## Speed
 
-LiveVAE decodes 124 frames @ 1344x768 in **2.3 s** (int8) or 5.0 s (bf16) on an RTX 5070 Ti, against ~17 s
+From my basic testing, LiveVAE decodes 124 frames @ 1344x768 in **2.3 s** (int8) or 5.0 s (bf16) on an RTX 5070 Ti, against ~17 s
 for the native H3 VAE — and the output is near-indistinguishable from it (38 dB cross-PSNR; the int8
 runtime sits 52 dB above the bf16 one):
 
@@ -44,21 +44,13 @@ resolution compiles its torch.compile regions once, cached after.
    ```bat
    cd ComfyUI\custom_nodes
    git clone https://github.com/BobRandomNumber/ComfyUI_LiveVAE.git
-   ```
-
-   (or **Code → Download ZIP** and extract the folder there)
-2. Put the BF16 H3 weights of the LiveVAE release **loose** in `ComfyUI\models\vae\`:
-   `encoder.safetensors`, `decoder.safetensors`.
-3. Recommended — the quantized **int8_convrot** weights (~2x faster decode, the node's default choice),
+   ``` 
+2. Download the quantized **int8_convrot** weights (~2x faster decode, the node's default choice),
    published on [Hugging Face](https://huggingface.co/bobrandomnumber/LiveVAE/tree/main/vae):
-   `livevae_h3_encoder_int8_convrot.safetensors` / `livevae_h3_decoder_int8_convrot.safetensors`,
-   next to the bf16 files (that repo carries the MiniMax H3 LICENSE + NOTICE alongside them). Without
-   them, point both dropdowns at the bf16 files (on macOS always do — see *Platform support*).
-4. Restart ComfyUI. The node appears in the **LiveVAE** category (right-click → LiveVAE) as
-   *Load LiveVAE (H3)*.
+   `livevae_h3_encoder_int8_convrot.safetensors` / `livevae_h3_decoder_int8_convrot.safetensors`. (on macOS see *Platform support*).   
+3. Restart ComfyUI. The node appears in the **LiveVAE** category (right-click → LiveVAE).
 
-Requires a recent ComfyUI: its pinned stack ships `torch` and `comfy_kitchen` (the int8 runtime's
-backend). The fused attention kernels need Triton — on Linux PyTorch depends on Triton itself, so
+Requires a recent ComfyUI: The fused attention kernels need Triton — on Linux PyTorch depends on Triton itself, so
 there is nothing to install; on Windows install the separate `triton-windows` package from this
 folder's `requirements.txt` (ComfyUI-Manager handles it on install; by hand, portable build:
 `python_embeded\python.exe -m pip install -r custom_nodes\ComfyUI_LiveVAE\requirements.txt`).
