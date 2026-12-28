@@ -72,7 +72,7 @@ latents), 16x spatial compression, 24 latent channels.
   ComfyUI's node cache makes repeat runs instant.
 - **Video only**: H3 audio is a separate checkpoint (`MiniMaxH3AudioVAE`) that the stock `VAELoader`
   detects on its own — this node replaces only the video slot; wire audio exactly as stock.
-  
+
 ## Platform support
 
 - **Windows / Linux, NVIDIA GPU** — the full experience: fused Triton attention + the CUDA int8
