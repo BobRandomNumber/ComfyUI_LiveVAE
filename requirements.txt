@@ -1,9 +1,5 @@
 # ComfyUI_LiveVAE - dependencies beyond a recent ComfyUI.
 #
-# ComfyUI's own stack already ships everything else the pack needs: torch, and
-# comfy_kitchen (pinned in ComfyUI's requirements.txt), which the int8_convrot
-# runtime uses.
-#
 # The fused Triton attention kernels need Triton:
 #   - Windows: PyTorch's Windows wheels carry no Triton, so the separate
 #     triton-windows package is required (validated with 3.9.0.post30 + torch 2.16).
