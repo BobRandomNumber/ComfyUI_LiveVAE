@@ -1,0 +1,14 @@
+[project]
+dependencies = ["triton-windows>=3.9 ; sys_platform == \"win32\""]
+name = "livevae"
+description = "LiveVAE streaming video VAE for MiniMax-H3 modified for use in ComfyUI"
+version = "0.1.0"
+license = "Apache-2.0"
+
+[project.urls]
+Repository = "https://github.com/BobRandomNumber/ComfyUI_LiveVAE"
+"Bug Tracker" = "https://github.com/BobRandomNumber/ComfyUI_LiveVAE/issues"
+
+[tool.comfy]
+PublisherId = "bobrandomnumber"
+DisplayName = "ComfyUI_LiveVAE"
