@@ -2,7 +2,7 @@
 dependencies = ["triton-windows>=3.9 ; sys_platform == \"win32\""]
 name = "livevae"
 description = "LiveVAE streaming video VAE for MiniMax-H3 modified for use in ComfyUI"
-version = "0.1.0"
+version = "0.1.1"
 license = "Apache-2.0"
 
 [project.urls]
