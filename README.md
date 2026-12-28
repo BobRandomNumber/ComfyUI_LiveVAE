@@ -70,7 +70,9 @@ latents), 16x spatial compression, 24 latent channels.
 - The loader skips the wasted random weight init during construction (the strict checkpoint load
   overwrites every Parameter — bit-identical, verified), so the first load is ~1-3 s per ComfyUI session;
   ComfyUI's node cache makes repeat runs instant.
-
+- **Video only**: H3 audio is a separate checkpoint (`MiniMaxH3AudioVAE`) that the stock `VAELoader`
+  detects on its own — this node replaces only the video slot; wire audio exactly as stock.
+  
 ## Platform support
 
 - **Windows / Linux, NVIDIA GPU** — the full experience: fused Triton attention + the CUDA int8
@@ -78,7 +80,9 @@ latents), 16x spatial compression, 24 latent channels.
   via `requirements.txt`. Validated on Windows (RTX 5070 Ti); Linux runs the same code path.
 - **macOS** — best effort, untested: no CUDA, so the fused kernels stay off and the standard PyTorch
   path runs on MPS. The int8 export dequantizes its weights on every call off CUDA, so use the
-  **BF16** weights on a Mac. If torch.compile misbehaves there, set `"compile_policy": null` in
+  **BF16** weights on a Mac — `encoder.safetensors` / `decoder.safetensors` from the [LiveVAE
+  release](https://huggingface.co/MeiGen-AI/LiveVAE) (`h3/` folder). If torch.compile misbehaves
+  there, set `"compile_policy": null` in
   `configs/h3.json`.
 - **CPU-only machines** — the same standard path: correct, slow (the correctness path, not a speed path).
 
