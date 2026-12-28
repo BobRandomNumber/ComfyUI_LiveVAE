@@ -1,0 +1,19 @@
+ComfyUI_LiveVAE — a ComfyUI custom node pack by BobRandomNumber.
+
+This repository contains a modified work of MeiGen-AI/LiveVAE
+(https://github.com/MeiGen-AI/LiveVAE), copyright the LiveVAE authors, licensed
+under the Apache License, Version 2.0 (see LICENSE). Modifications made for
+ComfyUI are marked with FORK comments in the code.
+
+MiniMax H3 is licensed under the MiniMax H3 Community License Agreement, Copyright © 2026 MiniMax. All Rights Reserved.
+
+The MiniMax H3 weights this node runs — the LiveVAE H3 encoder / decoder and
+their int8_convrot derivatives — are derivatives of MiniMax-H3
+(https://huggingface.co/MiniMaxAI/MiniMax-H3) and are licensed under the
+MiniMax H3 Community License Agreement (full text:
+https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE). That Agreement
+limits the Applicable Territory to worldwide excluding the European Union, the
+United Kingdom, the Republic of Korea and the United States of America, and
+imposes use restrictions; use of the H3 weights is subject to it. The weights
+(and the full Agreement) are published at
+https://huggingface.co/bobrandomnumber/LiveVAE/tree/main/vae.
