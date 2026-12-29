@@ -21,22 +21,6 @@ One node — **Load LiveVAE (H3)** — builds a genuine `comfy.sd.VAE`, so stock
 `VAEDecodeTiled` and the H3 conditioning nodes (`MiniMaxH3ImageToVideo` & friends) work unmodified with
 it. The stock `VAELoader` cannot detect LiveVAE checkpoints, hence the dedicated loader.
 
-## Speed
-
-From my basic testing, LiveVAE decodes 124 frames @ 1344x768 in **2.3 s** (int8) or 5.0 s (bf16) on an RTX 5070 Ti, against ~17 s
-for the native H3 VAE — and the output is near-indistinguishable from it (38 dB cross-PSNR; the int8
-runtime sits 52 dB above the bf16 one):
-
-| decoder variant        | warm    | peak VRAM | psnr vs bf16 standard  |
-|------------------------|---------|-----------|------------------------|
-| bf16, standard path    | 15.7 s  | 5306 MiB  | —                      |
-| bf16, fused            | 5.0 s   | 6039 MiB  | 61.3 dB (more precise) |
-| int8_convrot, standard | 13.0 s  | 7072 MiB  | 52.4 dB                |
-| int8_convrot, fused    | 2.3 s   | 7802 MiB  | 52.4 dB                |
-
-The first decode after installing pays a one-time Triton JIT (~6 s), disk-cached afterwards; a new
-resolution compiles its torch.compile regions once, cached after.
-
 ## Install
 
 1. Clone into your ComfyUI:
