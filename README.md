@@ -21,6 +21,26 @@ One node — **Load LiveVAE (H3)** — builds a genuine `comfy.sd.VAE`, so stock
 `VAEDecodeTiled` and the H3 conditioning nodes (`MiniMaxH3ImageToVideo` & friends) work unmodified with
 it. The stock `VAELoader` cannot detect LiveVAE checkpoints, hence the dedicated loader.
 
+## Speed
+
+From my basic testing — 124 frames @ 1344x768 on an RTX 5070 Ti, warm decode, the three weight sets
+this node runs:
+
+| weight set | files in `models/vae/` | warm |
+|---|---|---|
+| [native ComfyUI H3 VAE (int8)](https://huggingface.co/Comfy-Org/MiniMax-H3/tree/main/vae) | `minimax_h3_video_vae_int8_convrot.safetensors` | ~17 s |
+| [LiveVAE bf16 (fused)](https://huggingface.co/MeiGen-AI/LiveVAE/tree/main/h3) | `encoder.safetensors` + `decoder.safetensors` | 4.6 s |
+| [LiveVAE int8_convrot (fused, ours)](https://huggingface.co/bobrandomnumber/LiveVAE/tree/main/vae) | `livevae_h3_encoder_int8_convrot.safetensors` + `livevae_h3_decoder_int8_convrot.safetensors` | **2.0 s** |
+
+Output is near-indistinguishable from the native VAE (~38 dB cross-PSNR), and the int8 runtime sits
+52 dB above the bf16 one.
+
+The production configuration (int8, fused) peaks at **~3.3 GiB** VRAM during that decode (clean
+process). CUDA graphs were profiled and shelved: capture is safe and bit-identical, but replay won
+only ~5% wall at 720p — the GPU stream, not CPU dispatch, is the critical path. The first decode
+after installing pays a one-time Triton JIT (~6 s), disk-cached afterwards; a new resolution
+compiles its torch.compile regions once, cached after.
+
 ## Install
 
 1. Clone into your ComfyUI:
@@ -79,9 +99,11 @@ marked with a `FORK` comment in the code:
   calls are replaced by pure PyTorch re-implementations with identical semantics.
 - **Fused Triton attention**: upstream's fused q/k-norm + RoPE + window/carrier attention kernels
   (disabled behind a "Hopper-only" comment) are portable Triton — revived and enabled by default on
-  CUDA, worth 3.1x (bf16) to 5.7x (int8) decode speed.
+  CUDA. The carrier branch is fused into a single register-attention kernel (one launch per step
+  instead of a per-latent loop) and every launch constant comes from an offline sweep — worth 3.3x
+  (bf16) to 6.5x (int8) decode speed.
 - **int8_convrot quantized runtime**: ComfyUI-native quantized checkpoints (int8 weights + fp32 scales,
-  convrot group 256) run through comfy_kitchen's int8 kernel — ~2.2x decode vs bf16 at 52 dB.
+  convrot group 256) run through comfy_kitchen's int8 kernel — ~2.3x decode vs bf16 at 52 dB.
 - **Loader fast path**: construction skips the RNG-heavy weight init that the strict load overwrites anyway.
 - **Removed**: the optional FP8 path (Transformer Engine has no official Windows support), the standalone
   ffmpeg video I/O helpers (ComfyUI owns video I/O), and the upstream `LiveVAE` convenience wrapper (the
