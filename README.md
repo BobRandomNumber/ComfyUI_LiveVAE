@@ -2,7 +2,7 @@
 
 # ComfyUI_LiveVAE
 
-**The [LiveVAE](https://github.com/MeiGen-AI/LiveVAE) streaming video VAE for MiniMax-H3 modified for use in ComfyUI, Windows-first, built for speed.**
+**The [LiveVAE](https://github.com/MeiGen-AI/LiveVAE) streaming video VAE for MiniMax-H3 modified for use in ComfyUI.**
 
 [![License: Apache-2.0 (code) · MiniMax H3 (weights)](https://img.shields.io/badge/License-Apache--2.0%20%C2%B7%20MiniMax%20H3-blue.svg)](NOTICE)
 ![Platform: Windows · Linux · NVIDIA](https://img.shields.io/badge/Platform-Windows%20%C2%B7%20Linux%20%C2%B7%20NVIDIA-76b900.svg)
@@ -36,9 +36,7 @@ Output is near-indistinguishable from the native VAE (~38 dB cross-PSNR), and th
 52 dB above the bf16 one.
 
 The production configuration (int8, fused) peaks at **~3.3 GiB** VRAM during that decode (clean
-process). CUDA graphs were profiled and shelved: capture is safe and bit-identical, but replay won
-only ~5% wall at 720p — the GPU stream, not CPU dispatch, is the critical path. The first decode
-after installing pays a one-time Triton JIT (~6 s), disk-cached afterwards; a new resolution
+process). The first decode after installing pays a one-time Triton JIT (~6 s), disk-cached afterwards; a new resolution
 compiles its torch.compile regions once, cached after.
 
 ## Install
