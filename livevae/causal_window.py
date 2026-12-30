@@ -51,10 +51,10 @@ import torch.nn.functional as F
 # FORK: the fused kernels need Triton (triton-windows on Windows); the pack must import without it - the
 # fused flag then stays off and the standard path runs everywhere.
 try:
-    from .fused_attention import fused_local_carrier_attention, fused_qk_norm_rope
+    from .fused_attention import fused_local_carrier_attention, fused_qk_norm_rope, fused_register_attention
     _FUSED_IMPORT_OK = True
 except ImportError:
-    fused_local_carrier_attention = fused_qk_norm_rope = None
+    fused_local_carrier_attention = fused_qk_norm_rope = fused_register_attention = None
     _FUSED_IMPORT_OK = False
 from .quant import linear as _linear, weight_payload  # FORK #3: int8_convrot dispatch for the weight slots
 
@@ -428,9 +428,10 @@ class CausalWindowAttention(nn.Module):
         self.fused = _FUSED_IMPORT_OK and torch.cuda.is_available()
         return self.fused
 
-    # FORK: the fused path (enabled by enable_fused_attention on CUDA; config runtime.fused_attention). The
-    # carrier branch calls _fmha_torch directly (upstream named this `fmha`) - same (out, lse), pure PyTorch,
-    # and the carrier branch is tiny (5 queries per latent).
+    # FORK: the fused path (enabled by enable_fused_attention on CUDA; config runtime.fused_attention). Both
+    # attention branches run as Triton kernels here: the patch branch in fused_local_carrier_attention and the
+    # carrier branch in fused_register_attention (upstream ran the carrier branch as an eager per-latent
+    # _fmha_torch loop; see the merge comment below).
     def _fused_forward(
         self,
         x: torch.Tensor,
@@ -458,15 +459,17 @@ class CausalWindowAttention(nn.Module):
             rotated_query, query, rotated_keys, latent_values,
             register_key, register_value, height, width, self.window_size[1],
         )
+        # FORK: the carrier queries see every token of every latent in the window with no RoPE and no
+        # windowing, so the per-latent `_fmha_torch` loop upstream runs here (plus the exact LSE merge of
+        # its results) is one attention over the concatenated keys - a single fused kernel replaces the
+        # launch-heavy eager loop. The single-element lists keep `_fused_attention_output`'s merge an
+        # identity (exp(lse - logsumexp([lse])) == 1), so the compiled output region is unchanged.
         register_query = query[:, patch_tokens:].contiguous()
-        register_outs, register_lses = [], []
-        for latent_key, latent_value in zip(latent_keys, latent_values):
-            out, lse = _fmha_torch(register_query, latent_key, latent_value, self.head_dim**-0.5)  # FORK: bound
-            register_outs.append(out)
-            register_lses.append(lse)
+        register_out, register_lse = fused_register_attention(
+            register_query, latent_keys, latent_values, self.head_dim**-0.5)
         cache.push(key, value)
         return self._fused_attention_output_fn(  # FORK #3: weight_payload
-            patch_rows, register_outs, register_lses, weight_payload(self.to_out[0]), self.to_out[0].bias
+            patch_rows, [register_out], [register_lse], weight_payload(self.to_out[0]), self.to_out[0].bias
         )
 
     def forward(self, x: torch.Tensor, rope: tuple[torch.Tensor, torch.Tensor], grid: tuple[int, int], cache: WindowCache) -> torch.Tensor:
