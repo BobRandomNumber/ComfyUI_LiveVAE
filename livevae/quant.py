@@ -24,7 +24,7 @@ Mechanics:
   else).
 - CUDA runs `ck.int8_linear` (dynamic per-row activation quantization inside the kernel). Any other
   device dequantizes through comfy_kitchen's eager backend and runs a plain `F.linear` - the
-  correctness path for the CPU test sections, never a speed path.
+  correctness path on CPU, never a speed path.
 - Group size is fixed at 256; anything else is rejected at load time.
 
 Bias note: every quantized Linear of LiveVAE carries a bias (all 73 / 74 modules of the exported
@@ -62,7 +62,7 @@ class QuantState:
 
 def _register_op():
     """Register `livevae::int8_gemm_convrot` once per process. The pack can be imported more than once
-    under different module names in a single process (the test kit loads it by path), so a duplicate
+    under different module names in a single process, so a duplicate
     registration falls back to the op that is already in the dispatcher."""
     name = "livevae::int8_gemm_convrot"
     namespace, _, fname = name.partition("::")

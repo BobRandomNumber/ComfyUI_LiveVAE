@@ -194,9 +194,8 @@ def fused_qk_norm_rope(
         (batch, num_latents, patch_tokens, heads, dim), device=raw_query.device, dtype=raw_query.dtype
     )
     previous = cached_keys[0] if cached_keys else raw_key  # unused placeholder when there is no cached latent
-    # Launch constants from the 2026-12-29 offline sweep (tools\kernel_sweep.py, Phase 2): the previous
-    # BM8 / w4 / s2 ranked #20 of 24 at 720p and #17 of 24 at 480p. Large grids favour a bigger token
-    # block (720p: BM16, 1.05x); small grids favour more warps per block (480p: BM8 w8, 1.76x).
+    # Launch constants from an offline sweep (RTX 5070 Ti): large grids favour a bigger token block
+    # (720p: BM16); small grids favour more warps per block (480p: BM8 w8).
     if patch_tokens >= 3000:
         block_m, num_warps, num_stages = 16, 4, 2
     else:
@@ -224,7 +223,7 @@ def _register_attention_kernel(
     # loop. The two-pointer key / value layout mirrors `_local_carrier_attention_kernel`: latent 0 reads
     # key0 / value0, latent 1 reads key1 / value1 (NUM_LATENTS == 1 passes the same tensor twice; the
     # second load is compiled out). Scores stay in fp32 registers like the sibling kernel (the eager
-    # `_fmha_torch` rounds them to bf16, so this is the more accurate side of the unit gate).
+    # `_fmha_torch` rounds them to bf16, so this path is the more accurate one).
     batch_index = tl.program_id(0)
     head = tl.program_id(1)
     carriers = tl.arange(0, BLOCK_M)
@@ -294,9 +293,7 @@ def fused_local_carrier_attention(
         carrier_key, carrier_value, output,
         height=height, width=width, heads=heads, total_tokens=total_tokens, scale=dim**-0.5,
         BLOCK_H=block_h, BLOCK_W=block_w, REGION_H=block_h + window - 1, REGION_W=block_w + window - 1,
-        # BLOCK_N / num_stages from the 2026-12-29 sweep (tools\kernel_sweep.py, Phase 2): the previous
-        # BN64 / s3 ranked #21 of 40 at 720p and #22 of 40 at 480p; BN32 / s2 with the same (4, 8) tile
-        # wins both grids (1.97x @ 720p, 2.11x @ 480p).
+        # BLOCK_N / num_stages from the offline sweep: BN32 / s2 wins both the 720p and the 480p grid.
         BLOCK_N=32, BLOCK_C=16, DIM=dim, NUM_LATENTS=num_latents, WINDOW=window,
         NUM_CARRIERS=num_carriers, num_warps=4, num_stages=2,
     )
@@ -314,8 +311,7 @@ def fused_register_attention(
     every latent in `latent_keys` / `latent_values` (each (B, total_tokens, heads, dim), oldest first), which
     is what the upstream per-latent `_fmha_torch` loop plus the exact LSE merge computes. Returns
     (out, lse): out like register_query, lse (B, num_carriers, heads) fp32 - the log-sum-exp of the scaled
-    scores, shaped so a single-element merge in `_fused_attention_output` is the identity. Launch constants
-    are the 2026-12-29 offline sweep's winners (tools\\kernel_sweep.py)."""
+    scores, shaped so a single-element merge in `_fused_attention_output` is the identity."""
     batch, num_carriers, heads, dim = register_query.shape
     total_tokens = latent_keys[0].shape[1]
     num_latents = len(latent_keys)
@@ -332,8 +328,8 @@ def fused_register_attention(
     _register_attention_kernel[(batch, heads)](
         register_query, latent_keys[0], latent_keys[-1], latent_values[0], latent_values[-1], out, lse,
         total_tokens=total_tokens, scale=scale, heads=heads, DIM=dim, NUM_LATENTS=num_latents,
-        # num_stages from the 2026-12-29 sweep (tools\kernel_sweep.py, Phase 2): the winner at both
-        # grids (2.03x @ 720p, 1.24x @ 480p), bit-identical output to num_stages=2.
+        # num_stages=3: the offline sweep's winner at both grids; output is bit-identical to
+        # num_stages=2, so stages are a pure perf knob here.
         NUM_CARRIERS=num_carriers, BLOCK_M=block_m, BLOCK_N=64, num_warps=4, num_stages=3,
     )
     return out, lse

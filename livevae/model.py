@@ -37,7 +37,7 @@ ROPE_PRECISIONS = {"bfloat16": torch.bfloat16, "float32": torch.float32, "float6
 
 def _device_guard(device: torch.device):
     """FORK: make the model's CUDA device current for the call (the fused Triton kernels launch there), but
-    no-op on CPU devices - `torch.cuda.device()` raises there (CPU test-kit path, ComfyUI --cpu-vae)."""
+    no-op on CPU devices - `torch.cuda.device()` raises there (e.g. ComfyUI --cpu-vae)."""
     return torch.cuda.device(device) if device.type == "cuda" else contextlib.nullcontext()
 
 

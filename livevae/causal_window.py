@@ -163,7 +163,7 @@ def compiled(fn, backend=None):
     per shape, so each resolution and each cache length compiles once. Dynamo keeps 8 cache entries per function
     by default, which three resolutions already exhaust, so the limit is raised to 64 the first time a region
     is compiled. `backend` defaults to None (the platform default - Inductor on GPU, where this pack compiles);
-    the CPU smoke test passes "eager" because Inductor's CPU codegen needs OpenMP headers this toolchain lacks."""
+    "eager" is the CPU fallback, since Inductor's CPU codegen can need OpenMP headers."""
     key = (fn, backend)
     wrapped = _COMPILED.get(key)
     if wrapped is None:
@@ -542,8 +542,7 @@ class CausalWindowBlock(nn.Module):
     def bind_regions(self, regions, backend=None) -> None:
         """Bind an implementation to every compute region of this block: compiled if the region name is in
         `regions` (a subset of `REGIONS`), eager otherwise. The fused attention merge follows `attention_output`.
-        `backend` (default None = the platform default) is forwarded to every compiled region - the CPU smoke
-        test passes "eager"."""
+        `backend` (default None = the platform default) is forwarded to every compiled region."""
         self._norm_fn = select(_norm, "norm", regions, backend)
         self._tail_fn = select(_block_tail, "block_tail", regions, backend)
         self.attn._qkv_fn = select(_qkv, "qkv", regions, backend)
