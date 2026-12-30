@@ -194,14 +194,75 @@ def fused_qk_norm_rope(
         (batch, num_latents, patch_tokens, heads, dim), device=raw_query.device, dtype=raw_query.dtype
     )
     previous = cached_keys[0] if cached_keys else raw_key  # unused placeholder when there is no cached latent
-    block_m = 8
+    # Launch constants from an offline sweep (RTX 5070 Ti): large grids favour a bigger token block
+    # (720p: BM16); small grids favour more warps per block (480p: BM8 w8).
+    if patch_tokens >= 3000:
+        block_m, num_warps, num_stages = 16, 4, 2
+    else:
+        block_m, num_warps, num_stages = 8, 8, 2
     _qk_norm_rope_kernel[(triton.cdiv(batch * total_tokens, block_m), heads)](
         raw_query, raw_key, previous, cos, sin, query, key, rotated_query, rotated_keys,
         batch=batch, total_tokens=total_tokens, frame_tokens=patch_tokens, heads=heads,
         dim=dim, rotary_dim=rotary_dim, num_latents=num_latents, eps=eps, BLOCK_M=block_m,
-        num_warps=4, num_stages=2,
+        num_warps=num_warps, num_stages=num_stages,
     )
     return query, key, rotated_query, rotated_keys
+
+
+@triton.jit
+def _register_attention_kernel(
+    query_ptr, key0_ptr, key1_ptr, value0_ptr, value1_ptr, out_ptr, lse_ptr,
+    total_tokens: tl.constexpr, scale: tl.constexpr,
+    heads: tl.constexpr, DIM: tl.constexpr, NUM_LATENTS: tl.constexpr,
+    NUM_CARRIERS: tl.constexpr, BLOCK_M: tl.constexpr, BLOCK_N: tl.constexpr,
+):
+    # FORK: the carrier-query branch of the fused path. The five carrier queries see **every** token of
+    # every latent in the window (no RoPE, no windowing), so the per-latent `_fmha_torch` loop the upstream
+    # code runs here - and the exact LSE merge of its results - is one attention over the concatenated
+    # keys. This kernel does that in a single launch (online softmax), replacing a launch-heavy eager
+    # loop. The two-pointer key / value layout mirrors `_local_carrier_attention_kernel`: latent 0 reads
+    # key0 / value0, latent 1 reads key1 / value1 (NUM_LATENTS == 1 passes the same tensor twice; the
+    # second load is compiled out). Scores stay in fp32 registers like the sibling kernel (the eager
+    # `_fmha_torch` rounds them to bf16, so this path is the more accurate one).
+    batch_index = tl.program_id(0)
+    head = tl.program_id(1)
+    carriers = tl.arange(0, BLOCK_M)
+    carrier_valid = carriers < NUM_CARRIERS
+    dims = tl.arange(0, DIM)
+
+    q_offsets = (((batch_index * NUM_CARRIERS + carriers) * heads + head) * DIM)[:, None] + dims[None, :]
+    query = tl.load(query_ptr + q_offsets, mask=carrier_valid[:, None], other=0.0)
+
+    m_i = tl.full((BLOCK_M,), -float("inf"), tl.float32)
+    l_i = tl.zeros((BLOCK_M,), tl.float32)
+    acc = tl.zeros((BLOCK_M, DIM), tl.float32)
+    total_keys: tl.constexpr = NUM_LATENTS * total_tokens
+
+    for start_n in range(0, total_keys, BLOCK_N):
+        cols = start_n + tl.arange(0, BLOCK_N)
+        key_valid = cols < total_keys
+        latent = cols // total_tokens
+        token = cols % total_tokens
+        kv_offsets = ((((batch_index * total_tokens + token) * heads + head) * DIM)[:, None] + dims[None, :])
+        key = tl.load(key0_ptr + kv_offsets, mask=key_valid[:, None] & (latent[:, None] == 0), other=0.0)
+        if NUM_LATENTS >= 2:
+            key += tl.load(key1_ptr + kv_offsets, mask=key_valid[:, None] & (latent[:, None] == 1), other=0.0)
+        scores = tl.dot(query, tl.trans(key), out_dtype=tl.float32) * scale
+        scores = tl.where(key_valid[None, :], scores, -float("inf"))
+        m_ij = tl.maximum(m_i, tl.max(scores, axis=1))
+        alpha = tl.exp2((m_i - m_ij) * 1.4426950408889634)
+        probability = tl.exp2((scores - m_ij[:, None]) * 1.4426950408889634)
+        probability = tl.where(key_valid[None, :], probability, 0.0)
+        l_i = l_i * alpha + tl.sum(probability, axis=1)
+        value = tl.load(value0_ptr + kv_offsets, mask=key_valid[:, None] & (latent[:, None] == 0), other=0.0)
+        if NUM_LATENTS >= 2:
+            value += tl.load(value1_ptr + kv_offsets, mask=key_valid[:, None] & (latent[:, None] == 1), other=0.0)
+        acc = acc * alpha[:, None] + tl.dot(probability.to(value.dtype), value, out_dtype=tl.float32)
+        m_i = m_ij
+
+    tl.store(out_ptr + q_offsets, acc / l_i[:, None], mask=carrier_valid[:, None])
+    lse_offsets = (batch_index * NUM_CARRIERS + carriers) * heads + head
+    tl.store(lse_ptr + lse_offsets, m_i + tl.log(l_i), mask=carrier_valid)
 
 
 def fused_local_carrier_attention(
@@ -232,7 +293,43 @@ def fused_local_carrier_attention(
         carrier_key, carrier_value, output,
         height=height, width=width, heads=heads, total_tokens=total_tokens, scale=dim**-0.5,
         BLOCK_H=block_h, BLOCK_W=block_w, REGION_H=block_h + window - 1, REGION_W=block_w + window - 1,
-        BLOCK_N=64, BLOCK_C=16, DIM=dim, NUM_LATENTS=num_latents, WINDOW=window,
-        NUM_CARRIERS=num_carriers, num_warps=4, num_stages=3,
+        # BLOCK_N / num_stages from the offline sweep: BN32 / s2 wins both the 720p and the 480p grid.
+        BLOCK_N=32, BLOCK_C=16, DIM=dim, NUM_LATENTS=num_latents, WINDOW=window,
+        NUM_CARRIERS=num_carriers, num_warps=4, num_stages=2,
     )
     return output
+
+
+def fused_register_attention(
+    register_query: torch.Tensor,
+    latent_keys: list[torch.Tensor],
+    latent_values: list[torch.Tensor],
+    scale: float,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """FORK: the fused path's carrier-query branch in one launch. `register_query` (B, num_carriers, heads,
+    dim) - the normalized, unrotated carrier queries of the current latent - attends to **every** token of
+    every latent in `latent_keys` / `latent_values` (each (B, total_tokens, heads, dim), oldest first), which
+    is what the upstream per-latent `_fmha_torch` loop plus the exact LSE merge computes. Returns
+    (out, lse): out like register_query, lse (B, num_carriers, heads) fp32 - the log-sum-exp of the scaled
+    scores, shaped so a single-element merge in `_fused_attention_output` is the identity."""
+    batch, num_carriers, heads, dim = register_query.shape
+    total_tokens = latent_keys[0].shape[1]
+    num_latents = len(latent_keys)
+    if register_query.dtype != torch.bfloat16 or dim != 64:
+        raise ValueError("fused register attention requires BF16 and head_dim=64")
+    if num_latents > MAX_LATENTS:
+        raise ValueError(f"fused register attention supports at most {MAX_LATENTS} latents in the window, "
+                         f"got {num_latents}")
+    if num_carriers > 16:
+        raise ValueError(f"fused register attention supports up to 16 carrier queries, got {num_carriers}")
+    out = torch.empty_like(register_query)
+    lse = torch.empty((batch, num_carriers, heads), device=register_query.device, dtype=torch.float32)
+    block_m = 16  # tl.dot needs M >= 16; the five carriers are padded (masked) up to it
+    _register_attention_kernel[(batch, heads)](
+        register_query, latent_keys[0], latent_keys[-1], latent_values[0], latent_values[-1], out, lse,
+        total_tokens=total_tokens, scale=scale, heads=heads, DIM=dim, NUM_LATENTS=num_latents,
+        # num_stages=3: the offline sweep's winner at both grids; output is bit-identical to
+        # num_stages=2, so stages are a pure perf knob here.
+        NUM_CARRIERS=num_carriers, BLOCK_M=block_m, BLOCK_N=64, num_warps=4, num_stages=3,
+    )
+    return out, lse
