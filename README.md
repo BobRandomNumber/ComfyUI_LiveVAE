@@ -14,8 +14,7 @@
 > until it fit my workflows — unofficial, unendorsed by the LiveVAE / MiniMax / ComfyUI authors,
 > best effort, no promises. It also diverges from the original implementation **on purpose** —
 > Windows-first port, different defaults, pieces dropped and kernels revived (see *Changes from
-> upstream*) — so don't expect the upstream repo's behavior to carry over one-to-one. Bug reports
-> welcome.
+> upstream*) — so don't expect the upstream repo's behavior to carry over one-to-one.
 
 One node — **Load LiveVAE (H3)** — builds a genuine `comfy.sd.VAE`, so stock `VAEDecode`, `VAEEncode`,
 `VAEDecodeTiled` and the H3 conditioning nodes (`MiniMaxH3ImageToVideo` & friends) work unmodified with
